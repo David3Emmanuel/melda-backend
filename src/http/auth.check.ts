@@ -32,7 +32,8 @@ async function rejects(fn: () => unknown, msg: string) {
 }
 
 async function main() {
-  const { hashPassword, verifyPassword, signToken, verifyToken } = await import('./auth.js');
+  const { assertPrivateSecret, checkSignIn, hashPassword, verifyPassword, signToken, verifyToken } =
+    await import('./auth.js');
 
   console.log('auth primitives');
 
@@ -42,6 +43,19 @@ async function main() {
   ok(hash !== secret, 'the hash is not the plaintext');
   ok(await verifyPassword(secret, hash), 'the correct password verifies');
   ok(!(await verifyPassword(secret + '!', hash)), 'a wrong password is rejected');
+
+  // An unknown account is refused, and only after a real hash comparison.
+  ok(await checkSignIn(secret, hash), 'the right password signs in');
+  ok(!(await checkSignIn(secret, undefined)), 'an unknown account never signs in');
+  const cost = async (h: string | undefined) => {
+    const start = performance.now();
+    for (let i = 0; i < 3; i++) await checkSignIn('wrong', h);
+    return performance.now() - start;
+  };
+  ok(
+    (await cost(undefined)) > (await cost(hash)) / 3,
+    'an unknown account takes as long to refuse',
+  );
 
   // 2. a signed token verifies back to the exact principal
   const user: AuthUser = {
@@ -61,6 +75,14 @@ async function main() {
   const tampered = token.slice(0, -1) + (token.slice(-1) === 'A' ? 'B' : 'A');
   await rejects(() => verifyToken(tampered), 'a tampered token is rejected');
   await rejects(() => verifyToken('not.a.jwt'), 'a malformed token is rejected');
+
+  // 4. the secret published in this repo can't sign production tokens
+  await rejects(() => assertPrivateSecret(''), 'a missing secret is refused');
+  await rejects(
+    () => assertPrivateSecret('dev-only-change-me-in-production'),
+    'the published secret is refused',
+  );
+  assertPrivateSecret('a-private-random-value');
 
   console.log(`\nAll ${passed} assertions passed.`);
 }

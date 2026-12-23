@@ -6,6 +6,7 @@
 
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { and, eq } from 'drizzle-orm';
 import type { AuthUser, Role } from 'melda-shared';
@@ -15,12 +16,28 @@ import * as t from '../db/schema';
 const HASH_COST = 10;
 // Ceiling: bcryptjs is pure-JS (no native build on Windows); argon2id is the
 // stronger upgrade if this ever leaves the demo.
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-change-me-in-production';
+const PUBLIC_SECRET = 'dev-only-change-me-in-production';
+const JWT_SECRET = process.env.JWT_SECRET || PUBLIC_SECRET;
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12h
 
 export const hashPassword = (plain: string): Promise<string> => bcrypt.hash(plain, HASH_COST);
 export const verifyPassword = (plain: string, hash: string): Promise<boolean> =>
   bcrypt.compare(plain, hash);
+
+// Compared against when no account matches, so an unknown email takes as long to
+// refuse as a wrong password.
+const NO_ACCOUNT_HASH = bcrypt.hashSync(randomUUID(), HASH_COST);
+
+/** Check a sign-in, spending the same time whether or not the account exists. */
+export const checkSignIn = async (plain: string, hash: string | undefined): Promise<boolean> =>
+  (await verifyPassword(plain, hash ?? NO_ACCOUNT_HASH)) && hash !== undefined;
+
+/** Throws when tokens would be signed with the secret published in this repo. */
+export function assertPrivateSecret(secret = process.env.JWT_SECRET): void {
+  if (!secret || secret === PUBLIC_SECRET) {
+    throw new Error('JWT_SECRET must be set to a private random value outside local development.');
+  }
+}
 
 export function signToken(user: AuthUser): string {
   return jwt.sign({ role: user.role, name: user.name, email: user.email }, JWT_SECRET, {
