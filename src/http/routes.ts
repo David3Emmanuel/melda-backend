@@ -455,8 +455,17 @@ router.post(
 
 router.post('/signals', requireRole('student'), async (req: Request, res: Response) => {
   const body = recordSignalSchema.parse(req.body);
-  // The demo student belongs to one class; scope the signal to it. Upgrade path:
-  // carry the class id on the wire when a student can be in several classes.
+  // A student can be in several classes, so a signal about a lesson belongs to
+  // that lesson's class. Only a lesson-less signal falls back to their first one.
+  if (body.lessonId) {
+    const found = await accessibleLesson(req.user!, body.lessonId);
+    if (!found) {
+      res.status(404).json({ error: 'lesson not found' });
+      return;
+    }
+    res.status(201).json({ id: await recordSignal(found.classId, req.user!.id, body) });
+    return;
+  }
   const [membership] = await db
     .select({ classId: t.classStudents.classId })
     .from(t.classStudents)

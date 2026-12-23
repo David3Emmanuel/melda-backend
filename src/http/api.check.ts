@@ -166,6 +166,29 @@ async function main() {
       'a student never sees the invite code on their class cards',
     );
 
+    // --- a signal lands in the class its lesson belongs to ---------------------
+    const physicsId: string = join.json.id;
+    const physicsLesson = await api('POST', `/classes/${physicsId}/lessons`, {
+      token: teacherToken,
+      body: {
+        topic: 'Forces',
+        title: 'Forces',
+        summary: 'Pushes and pulls.',
+        sections: [{ title: 'Push', kind: 'explanation', body: 'A push is a force.' }],
+      },
+    });
+    eq(physicsLesson.status, 201, 'the teacher adds a lesson to the second class');
+    await api('POST', `/lessons/${physicsLesson.json.id}/publish`, { token: teacherToken });
+    const signal = await api('POST', '/signals', {
+      token: studentToken,
+      body: { type: 'REQUEST_SIMPLER', lessonId: physicsLesson.json.id },
+    });
+    eq(signal.status, 201, 'a student in two classes can flag a lesson');
+    ok(
+      (await loadDataset(physicsId)).signals.some((s) => s.id === signal.json.id),
+      "the signal is recorded against the lesson's own class",
+    );
+
     // --- the student's paper has the answer key stripped --------------------
     const ds = await loadDataset(classId);
     const ionicAssignments = ds.assignments.filter((a) =>
