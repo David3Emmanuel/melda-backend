@@ -157,7 +157,8 @@ async function main() {
     );
     const studentClasses = await api('GET', '/me/classes', { token: studentToken });
     ok(
-      Array.isArray(studentClasses.json) && studentClasses.json.some((c: any) => c.name === 'Physics 10'),
+      Array.isArray(studentClasses.json) &&
+        studentClasses.json.some((c: any) => c.name === 'Physics 10'),
       'the joined class shows in the student list',
     );
     ok(
@@ -205,9 +206,7 @@ async function main() {
       wrong.json.topicsToReview.every(
         (t: any) =>
           typeof t === 'string' &&
-          !ionicAssignments[0].questions.some(
-            (q: any) => q.prompt === t || q.choices?.includes(t),
-          ),
+          !ionicAssignments[0].questions.some((q: any) => q.prompt === t || q.choices?.includes(t)),
       ),
       'topics are concept names only - no prompt or choice text leaks',
     );
@@ -292,11 +291,7 @@ async function main() {
     const lessonBefore = await api('GET', `/lessons/${lessonId}`, { token: studentToken });
     eq(lessonBefore.json.saved, false, 'the student lesson read reports not saved yet');
     const teacherLesson = await api('GET', `/lessons/${lessonId}`, { token: teacherToken });
-    eq(
-      'saved' in teacherLesson.json,
-      false,
-      'the teacher lesson read carries no saved flag',
-    );
+    eq('saved' in teacherLesson.json, false, 'the teacher lesson read carries no saved flag');
 
     eq(
       (await api('POST', `/lessons/${lessonId}/save`, { token: studentToken })).status,

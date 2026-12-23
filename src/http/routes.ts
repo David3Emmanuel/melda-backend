@@ -228,7 +228,7 @@ router.get('/me/classes', async (req: Request, res: Response) => {
     studentCount: rosters.filter((r) => r.classId === c.id).length,
     // Teachers own the code and re-share it from the roster; students already
     // joined and never need to see it.
-    inviteCode: user.role === 'teacher' ? c.inviteCode ?? undefined : undefined,
+    inviteCode: user.role === 'teacher' ? (c.inviteCode ?? undefined) : undefined,
   }));
   res.json(cards);
 });
@@ -274,7 +274,13 @@ router.get(
       topStrugglePct: summary.topStruggle?.strugglePct ?? 0,
       avgMasteryPct,
     });
-    const out: InsightsResponse = { summary, concepts, studentsByNeed: needs, avgMasteryPct, narration };
+    const out: InsightsResponse = {
+      summary,
+      concepts,
+      studentsByNeed: needs,
+      avgMasteryPct,
+      narration,
+    };
     res.json(out);
   },
 );
