@@ -87,7 +87,9 @@ export class ClaudeAIService implements StudentAIService {
       const grade = input.gradeLevel ? ` for ${input.gradeLevel}` : '';
       const draft = await this.json<QuizDraft>(
         `You are MELDA. Write ${count} multiple-choice questions, each with exactly four choices and one correct answer. ` +
-          'Respond with ONLY JSON of the form {"title":"","questions":[{"prompt":"","choices":["","","",""],"correctIndex":0}]}.',
+          'Respond with ONLY JSON of the form {"title":"","questions":[{"prompt":"","choices":["","","",""],"correctIndex":0}]}. ' +
+          'Write ALL mathematics in prompts and choices as inline LaTeX with $...$, never plain-text math, and ' +
+          'escape every LaTeX backslash for JSON (write \\\\times, not \\times).',
         `Topic: ${input.topic}${grade}.`,
         1600,
       );
