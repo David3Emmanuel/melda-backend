@@ -59,7 +59,7 @@ All JSON. Everything past `/auth` requires `Authorization: Bearer <jwt>`.
 
 ## Security
 
-CORS locked to `ALLOWED_ORIGINS`; JSON body capped at 100kb; rate limits on `/auth` and `/ai` (the abusable surfaces); **zod** validation at every route boundary; **bcrypt** password hashes; JWT sessions; login uses a constant-time dummy compare to blunt user-enumeration by timing. Set a real `JWT_SECRET` in production. **Ceiling:** bcrypt, not argon2id (the stronger upgrade); the reset endpoint is disabled when `NODE_ENV=production`.
+CORS locked to `ALLOWED_ORIGINS`; JSON body capped at 100kb; rate limits on sign-in (per account and address) and class codes (per student); a daily AI allowance per person and for the whole app (`AI_DAILY_TEACHER`, `AI_DAILY_STUDENT`, `AI_DAILY_TOTAL`), kept in the database; **zod** validation at every route boundary; **bcrypt** password hashes; JWT sessions; login spends the same time on unknown accounts, to blunt user-enumeration by timing. The server refuses to start on the published `JWT_SECRET` when it uses a real database or `NODE_ENV=production`. **Ceiling:** bcrypt, not argon2id (the stronger upgrade); the reset endpoint works only with `SEED_DEMO=true` and never when `NODE_ENV=production`.
 
 ## Checks (assert-based, no framework)
 

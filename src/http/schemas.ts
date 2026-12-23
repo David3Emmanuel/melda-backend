@@ -6,6 +6,18 @@
 
 import { z } from 'zod';
 
+// Every text and list has a ceiling, generous for real lessons: it bounds what one
+// request can store, and what the AI routes can be made to pay for.
+const id = z.string().min(1).max(100);
+const topic = z.string().min(1).max(200);
+const title = z.string().min(1).max(300);
+const gradeLevel = z.string().max(60).optional();
+const longText = z.string().max(20_000);
+/** Text only the AI reads: cut to size rather than refused, since it is background. */
+const context = (max: number) => z.string().transform((s) => s.slice(0, max));
+/** Most lesson text sent along with one student question, in characters. */
+export const AI_CONTEXT_MAX = 12_000;
+
 const role = z.enum(['teacher', 'student']);
 const sectionKind = z.enum(['explanation', 'example', 'activity', 'check']);
 const adaptationMode = z.enum([
@@ -33,52 +45,54 @@ const signalType = z.enum([
 // --- auth --------------------------------------------------------------------
 
 export const loginSchema = z.object({
-  email: z.email(),
-  password: z.string().min(1),
+  email: z.email().max(254),
+  password: z.string().min(1).max(200),
   role,
 });
 
 export const signupSchema = z.object({
-  email: z.email(),
-  password: z.string().min(6),
-  name: z.string().min(1),
+  email: z.email().max(254),
+  password: z.string().min(6).max(200),
+  name: z.string().min(1).max(120),
   role,
 });
 
 // --- teacher CREATE ----------------------------------------------------------
 
 export const createLessonSchema = z.object({
-  topic: z.string().min(1),
-  gradeLevel: z.string().optional(),
-  title: z.string().min(1),
-  summary: z.string(),
+  topic,
+  gradeLevel,
+  title,
+  summary: z.string().max(5_000),
   sections: z
-    .array(z.object({ title: z.string().min(1), kind: sectionKind, body: z.string() }))
-    .min(1),
+    .array(z.object({ title, kind: sectionKind, body: longText }))
+    .min(1)
+    .max(40),
   publish: z.boolean().optional(),
 });
 
 export const createAssignmentSchema = z.object({
-  topic: z.string().min(1),
-  title: z.string().min(1),
-  lessonId: z.string().optional(),
-  dueAt: z.string().min(1),
+  topic,
+  title,
+  lessonId: id.optional(),
+  dueAt: z.string().min(1).max(40),
   questions: z
     .array(
       z.object({
-        prompt: z.string().min(1),
-        choices: z.array(z.string()).min(2),
+        prompt: z.string().min(1).max(2_000),
+        choices: z.array(z.string().max(1_000)).min(2).max(10),
         correctIndex: z.number().int().nonnegative(),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(50),
 });
 
 export const createAdaptationSchema = z.object({
-  sectionId: z.string().min(1),
-  conceptId: z.string().min(1),
+  sectionId: id,
+  conceptId: id,
   mode: adaptationMode,
-  body: z.string().min(1),
+  body: longText.min(1),
 });
 
 // --- classes (production multi-tenancy: teachers create, students join) ------
@@ -100,41 +114,44 @@ export const submitAssignmentSchema = z.object({
 
 export const recordSignalSchema = z.object({
   type: signalType,
-  conceptId: z.string().optional(),
-  lessonId: z.string().optional(),
-  sectionId: z.string().optional(),
+  conceptId: id.optional(),
+  lessonId: id.optional(),
+  sectionId: id.optional(),
   value: z.number().optional(),
-  note: z.string().optional(),
+  note: z.string().max(2_000).optional(),
 });
 
 // --- AI proxy ----------------------------------------------------------------
 
 export const draftLessonSchema = z.object({
-  topic: z.string().min(1),
-  gradeLevel: z.string().optional(),
-  notes: z.string().optional(),
+  topic,
+  gradeLevel,
+  notes: z.string().max(2_000).optional(),
 });
 
 export const draftQuizSchema = z.object({
-  topic: z.string().min(1),
-  gradeLevel: z.string().optional(),
+  topic,
+  gradeLevel,
   count: z.number().int().min(1).max(10).optional(),
 });
 
 export const adaptSectionSchema = z.object({
-  conceptName: z.string().min(1),
-  sectionTitle: z.string().min(1),
-  originalBody: z.string(),
+  conceptName: topic,
+  sectionTitle: title,
+  originalBody: context(8_000),
   mode: adaptationMode,
-  customInstruction: z.string().optional(),
+  customInstruction: z.string().max(1_000).optional(),
   strugglePct: z.number().optional(),
-  priorAdaptations: z.array(z.string()).optional(),
+  priorAdaptations: z
+    .array(context(1_500))
+    .transform((a) => a.slice(-6))
+    .optional(),
 });
 
 // A student asking about a lesson they're reading. sectionId narrows the framing;
 // the question is length-capped so the proxied prompt can't be used as free tokens.
 export const askSchema = z.object({
-  lessonId: z.string().min(1),
-  sectionId: z.string().optional(),
+  lessonId: id,
+  sectionId: id.optional(),
   question: z.string().min(1).max(1000),
 });

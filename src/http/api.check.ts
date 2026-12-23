@@ -357,6 +357,87 @@ async function main() {
     const lessonAfterUnsave = await api('GET', `/lessons/${lessonId}`, { token: studentToken });
     eq(lessonAfterUnsave.json.saved, false, 'the lesson read reports unsaved again');
 
+    // --- input ceilings ------------------------------------------------------
+    const long = await api('POST', '/ai/draft-lesson', {
+      token: teacherToken,
+      body: { topic: 'x'.repeat(201) },
+    });
+    eq(long.status, 400, 'an over-long topic is refused');
+    ok(long.json.error.includes('too long'), 'and the message says why');
+
+    // --- the daily AI allowance ----------------------------------------------
+    const askAgain = () =>
+      api('POST', '/ai/ask', { token: studentToken, body: { lessonId, question: 'Why?' } });
+    process.env.AI_DAILY_STUDENT = '3'; // one question was asked above
+    eq((await askAgain()).status, 200, 'a second question is allowed');
+    eq((await askAgain()).status, 200, 'a third question is allowed');
+    const refused = await askAgain();
+    eq(refused.status, 429, 'the question past the daily allowance is refused');
+    ok(refused.json.error.includes('tomorrow'), 'and the message says when to come back');
+
+    const quiz = () =>
+      api('POST', '/ai/draft-quiz', { token: teacherToken, body: { topic: 'Forces' } });
+    eq((await quiz()).status, 200, "another person's allowance is untouched");
+    process.env.AI_DAILY_TOTAL = '1';
+    eq((await quiz()).status, 429, 'the app-wide cap refuses everyone');
+    const capped = await api('GET', `/classes/${classId}/insights`, { token: teacherToken });
+    eq(capped.status, 200, 'the dashboard still loads at the cap');
+    ok(capped.json.narration.length > 0, 'with the plain summary');
+    delete process.env.AI_DAILY_TOTAL;
+
+    // --- the summary is written once per set of numbers -----------------------
+    const { narrate } = await import('../ai/usage.js');
+    const { MockAIService } = await import('../ai/MockAIService.js');
+    let written = 0;
+    const counting = new MockAIService({ latencyMs: 0 });
+    counting.narrateInsight = async () => `summary ${++written}`;
+    const viewer = { id: 't-viewer', role: 'teacher' as const };
+    const numbers = {
+      className: 'Grade 10',
+      studentCount: 25,
+      topConceptName: 'Moles',
+      topStrugglePct: 40,
+      avgMasteryPct: 60,
+    };
+    await narrate(viewer, numbers, counting);
+    eq(await narrate(viewer, numbers, counting), 'summary 1', 'a repeat load reuses the summary');
+    eq(
+      await narrate(viewer, { ...numbers, topStrugglePct: 44 }, counting),
+      'summary 2',
+      'new numbers get a new summary',
+    );
+
+    // --- reset needs demo mode ------------------------------------------------
+    process.env.SEED_DEMO = 'false';
+    eq(
+      (await api('POST', `/classes/${classId}/reset`, { token: teacherToken })).status,
+      403,
+      'reset is refused outside demo mode',
+    );
+    ok((await loadDataset(classId)).students.length > 0, 'and nothing was cleared');
+
+    // --- sign-in limit: per account and address, not per building --------------
+    const tryLogin = (email: string, ip: string) =>
+      fetch(`${base}/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-ip': ip },
+        body: JSON.stringify({ email, password: 'wrong-password', role: 'student' }),
+      });
+    for (let i = 0; i < 10; i++) await tryLogin('guess@test.test', '203.0.113.5');
+    const locked = await tryLogin('guess@test.test', '203.0.113.5');
+    eq(locked.status, 429, 'the eleventh failed try on an account is refused');
+    ok(((await locked.json()) as any).error.includes('Too many tries'), 'with a readable message');
+    eq(
+      (await tryLogin('classmate@test.test', '203.0.113.5')).status,
+      401,
+      'a classmate on the same connection is not locked out',
+    );
+    eq(
+      (await tryLogin('guess@test.test', '203.0.113.6')).status,
+      401,
+      'nor is the same account from another address',
+    );
+
     console.log(`\nAll ${passed} assertions passed.`);
   } finally {
     server.close();

@@ -1,6 +1,6 @@
 // The server: assembly, hardening, and startup. Kept thin - all behaviour is in
 // the router; this file wires cross-cutting concerns (CORS locked to the app
-// origins, a small JSON body cap, rate limits on the two abusable surfaces) and
+// origins, a small JSON body cap, rate limits on sign-in) and
 // owns the lifecycle (run migrations, seed the demo class if the DB is empty,
 // listen). It exports `app` + `ready` so api.check.ts can drive it on an
 // ephemeral port without a live Postgres or a fixed port.
@@ -8,12 +8,13 @@
 import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { ZodError } from 'zod';
 import { migrateDb, usingPglite } from './db/client';
 import { db } from './db/client';
 import * as t from './db/schema';
 import { seed } from './db/seed';
+import { assertPrivateSecret } from './http/auth';
 import { router } from './http/routes';
 
 const PORT = Number(process.env.PORT) || 4000;
@@ -29,10 +30,29 @@ export const app = express();
 app.use(cors({ origin: ALLOWED_ORIGINS }));
 app.use(express.json({ limit: '100kb' }));
 
-// Rate-limit the two surfaces worth abusing: credential stuffing on /auth and
-// the (paid, model-backed) /ai proxy. Everything else is cheap DB reads.
-app.use('/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 50 }));
-app.use('/ai', rateLimit({ windowMs: 15 * 60 * 1000, limit: 40 }));
+// The visitor's own address. Railway's proxy sets X-Real-IP; without it every visitor
+// would share the proxy's address, and so one limit.
+const visitor = (req: Request): string => {
+  const ip = req.get('x-real-ip') || req.ip;
+  return ip ? ipKeyGenerator(ip) : 'unknown';
+};
+
+// Two limits on /auth: failed tries on one account, and a looser one per address,
+// because a whole school can share a connection. AI use has its own daily allowance
+// (ai/usage.ts), and class codes a per-student limit (routes.ts).
+const AUTH_WINDOW = 15 * 60 * 1000;
+const tooMany = { error: 'Too many tries. Please wait 15 minutes and try again.' };
+app.use(
+  '/auth',
+  rateLimit({ windowMs: AUTH_WINDOW, limit: 300, keyGenerator: visitor, message: tooMany }),
+  rateLimit({
+    windowMs: AUTH_WINDOW,
+    limit: 10,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => `${visitor(req)}|${String(req.body?.email ?? '').toLowerCase()}`,
+    message: tooMany,
+  }),
+);
 
 app.get('/health', (_req: Request, res: Response) => {
   res.json({ ok: true });
@@ -45,7 +65,11 @@ app.use(router);
 // generic message, never the stack or a DB detail.
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof ZodError) {
-    res.status(400).json({ error: 'invalid request', issues: err.issues });
+    const tooLong = err.issues.some((i) => i.code === 'too_big');
+    const error = tooLong
+      ? 'Something here is too long. Shorten it and try again.'
+      : 'invalid request';
+    res.status(400).json({ error, issues: err.issues });
     return;
   }
   console.error('Unhandled error:', err);
@@ -56,6 +80,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
  * production). Real deployments start empty and grow through signup +
  * create-class/join; the demo seed is the "clone and run" convenience. */
 export async function ready(): Promise<void> {
+  if (!usingPglite || process.env.NODE_ENV === 'production') assertPrivateSecret();
   await migrateDb();
   const seedDemo = process.env.SEED_DEMO === 'true' && process.env.NODE_ENV !== 'production';
   if (!seedDemo) return;

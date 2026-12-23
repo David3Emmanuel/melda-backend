@@ -218,3 +218,15 @@ export const savedItems = pgTable(
   },
   (t) => [primaryKey({ columns: [t.studentId, t.lessonId] })],
 );
+
+// How many AI calls each person made on each day (UTC), so the daily limits survive a
+// restart. user_id has no foreign key: it is a teacher's or a student's.
+export const aiUsage = pgTable(
+  'ai_usage',
+  {
+    day: text('day').notNull(),
+    userId: text('user_id').notNull(),
+    calls: integer('calls').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.userId] })],
+);

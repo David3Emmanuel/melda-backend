@@ -11,7 +11,9 @@
 // The student never receives another student's data, and never the answer key
 // (redactAssignment strips correctIndex before a paper reaches a student).
 
+import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   assignmentProgress,
@@ -33,6 +35,7 @@ import {
   type Subject,
 } from 'melda-shared';
 import { ai } from '../ai/index';
+import { claimAiCall, narrate } from '../ai/usage';
 import { db } from '../db/client';
 import { loadDataset } from '../db/loadDataset';
 import * as t from '../db/schema';
@@ -50,6 +53,7 @@ import {
 } from '../db/mutations';
 import { seed } from '../db/seed';
 import {
+  checkSignIn,
   hashPassword,
   pathParam,
   requireAuth,
@@ -57,9 +61,9 @@ import {
   requireRole,
   signToken,
   userInClass,
-  verifyPassword,
 } from './auth';
 import {
+  AI_CONTEXT_MAX,
   adaptSectionSchema,
   askSchema,
   createAdaptationSchema,
@@ -158,7 +162,7 @@ router.post('/auth/signup', async (req: Request, res: Response) => {
     res.status(409).json({ error: 'email already registered' });
     return;
   }
-  const id = `${body.role === 'teacher' ? 't' : 's'}-${Date.now().toString(36)}`;
+  const id = `${body.role === 'teacher' ? 't' : 's'}-${randomUUID()}`;
   const passwordHash = await hashPassword(body.password);
   if (body.role === 'teacher') {
     await db.insert(t.teachers).values({ id, email: body.email, passwordHash, name: body.name });
@@ -180,11 +184,8 @@ router.post('/auth/login', async (req: Request, res: Response) => {
   const body = loginSchema.parse(req.body);
   const table = body.role === 'teacher' ? t.teachers : t.students;
   const [row] = await db.select().from(table).where(eq(table.email, body.email)).limit(1);
-  // Verify against a found hash, or a dummy compare either way to blunt user
-  // enumeration by timing. Same generic error on any failure.
-  const okPassword = row
-    ? await verifyPassword(body.password, row.passwordHash)
-    : await verifyPassword(body.password, '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinv');
+  // Same generic error on any failure.
+  const okPassword = await checkSignIn(body.password, row?.passwordHash);
   if (!row || !okPassword) {
     res.status(401).json({ error: 'invalid email or password' });
     return;
@@ -242,15 +243,27 @@ router.post('/classes', requireRole('teacher'), async (req: Request, res: Respon
 });
 
 // A student joins a class by invite code. Idempotent: joining twice is a no-op.
-router.post('/classes/join', requireRole('student'), async (req: Request, res: Response) => {
-  const { code } = joinClassSchema.parse(req.body);
-  const card = await enrollStudent(req.user!.id, code);
-  if (!card) {
-    res.status(404).json({ error: 'invite code not found' });
-    return;
-  }
-  res.status(201).json(card);
+// Limited per student so codes can't be found by guessing.
+const joinLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  keyGenerator: (req) => req.user!.id,
+  message: { error: 'Too many tries. Check the code with your teacher and wait 15 minutes.' },
 });
+router.post(
+  '/classes/join',
+  requireRole('student'),
+  joinLimit,
+  async (req: Request, res: Response) => {
+    const { code } = joinClassSchema.parse(req.body);
+    const card = await enrollStudent(req.user!.id, code);
+    if (!card) {
+      res.status(404).json({ error: 'invite code not found' });
+      return;
+    }
+    res.status(201).json(card);
+  },
+);
 
 // --- teacher UNDERSTAND (reads) ----------------------------------------------
 
@@ -267,7 +280,7 @@ router.get(
     const avgMasteryPct = masteries.length
       ? Math.round(masteries.reduce((s, m) => s + m, 0) / masteries.length)
       : 0;
-    const narration = await ai.narrateInsight({
+    const narration = await narrate(req.user!, {
       className: summary.className,
       studentCount: summary.studentCount,
       topConceptName: summary.topStruggle?.name ?? '',
@@ -532,8 +545,9 @@ router.post(
   requireRole('teacher'),
   requireClassAccess(),
   async (_req: Request, res: Response) => {
-    if (process.env.NODE_ENV === 'production') {
-      res.status(403).json({ error: 'reset is disabled in production' });
+    // Reset clears every table, so it needs demo mode switched on, not just production off.
+    if (process.env.SEED_DEMO !== 'true' || process.env.NODE_ENV === 'production') {
+      res.status(403).json({ error: 'reset is only available in demo mode' });
       return;
     }
     const result = await seed();
@@ -542,19 +556,28 @@ router.post(
 );
 
 // --- AI proxy (the key lives here, never in an app) --------------------------
-// Teachers draft; students ask about a lesson they're reading. Every route sits
-// behind the /ai rate limiter (server.ts) so the paid model surface can't be spun.
+// Teachers draft; students ask about a lesson they're reading. Every route claims
+// from the daily allowance (ai/usage.ts) once the request itself is known to be good.
+
+async function withinAllowance(req: Request, res: Response): Promise<boolean> {
+  const refusal = await claimAiCall(req.user!);
+  if (refusal) res.status(429).json({ error: refusal });
+  return !refusal;
+}
 
 router.post('/ai/draft-lesson', requireRole('teacher'), async (req: Request, res: Response) => {
-  res.json(await ai.draftLesson(draftLessonSchema.parse(req.body)));
+  const body = draftLessonSchema.parse(req.body);
+  if (await withinAllowance(req, res)) res.json(await ai.draftLesson(body));
 });
 
 router.post('/ai/draft-quiz', requireRole('teacher'), async (req: Request, res: Response) => {
-  res.json(await ai.draftQuiz(draftQuizSchema.parse(req.body)));
+  const body = draftQuizSchema.parse(req.body);
+  if (await withinAllowance(req, res)) res.json(await ai.draftQuiz(body));
 });
 
 router.post('/ai/adapt-section', requireRole('teacher'), async (req: Request, res: Response) => {
-  res.json(await ai.adaptSection(adaptSectionSchema.parse(req.body)));
+  const body = adaptSectionSchema.parse(req.body);
+  if (await withinAllowance(req, res)) res.json(await ai.adaptSection(body));
 });
 
 // The student ask: grounded in the lesson they're reading, stateless server-side
@@ -573,7 +596,10 @@ router.post('/ai/ask', requireRole('student'), async (req: Request, res: Respons
     ...(section
       ? [`${section.title}: ${section.body}`]
       : lesson.sections.map((s) => `${s.title}: ${s.body}`)),
-  ].join('\n\n');
+  ]
+    .join('\n\n')
+    .slice(0, AI_CONTEXT_MAX);
+  if (!(await withinAllowance(req, res))) return;
   const { answer } = await ai.answerQuestion({
     question: body.question,
     lessonTitle: lesson.title,
