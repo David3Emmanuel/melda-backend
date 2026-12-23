@@ -126,7 +126,8 @@ async function main(): Promise<void> {
         topStrugglePct: 0,
         avgMasteryPct: 95,
       });
-      ok(calm.includes('good shape'));
+      ok(calm.includes('Nobody') && calm.includes('95%'));
+      ok(!calm.includes('Ionic Bonding'), 'no gap is named when there is none');
     },
   );
 

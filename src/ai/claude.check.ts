@@ -116,6 +116,26 @@ async function main(): Promise<void> {
     ok(text.includes('ionic bonding'), 'narration came back');
   });
 
+  await check('narrateInsight never asks the model about a gap that is not there', async () => {
+    let calls = 0;
+    const counting = new ClaudeAIService({
+      apiKey: 'test-key',
+      fetchImpl: ((...args: Parameters<typeof fetch>) => {
+        calls++;
+        return stubFetch(...args);
+      }) as typeof fetch,
+    });
+    const text = await counting.narrateInsight({
+      className: 'Test Chemistry',
+      studentCount: 1,
+      topConceptName: 'Moles',
+      topStrugglePct: 0,
+      avgMasteryPct: 67,
+    });
+    eq(calls, 0, 'no model call');
+    ok(text.includes('67%') && !text.includes('Moles'), 'plain facts, no invented gap');
+  });
+
   const failing = new ClaudeAIService({ apiKey: 'test-key', fetchImpl: failFetch });
 
   await check('a failed API call falls back to the deterministic mock', async () => {

@@ -141,12 +141,16 @@ export class ClaudeAIService implements StudentAIService {
   }
 
   async narrateInsight(input: NarrateInsightInput): Promise<string> {
+    // With no gap there is nothing to interpret, and a model asked about one invents
+    // it ("the student is at 0%"), so this case is stated plainly, never generated.
+    if (input.topStrugglePct <= 0) return this.fallback.narrateInsight(input);
     try {
       const text = await this.text(
         'You are MELDA, summarising class performance for a teacher. Use ONLY the numbers given - ' +
           'never invent figures. Two to three sentences, warm and practical.',
         `Class ${input.className}, ${input.studentCount} students. Average mastery ${input.avgMasteryPct}%. ` +
-          `Biggest gap: ${input.topConceptName} at ${input.topStrugglePct}% struggling.`,
+          `Biggest gap: ${input.topConceptName}, where ${input.topStrugglePct}% of the students assessed are ` +
+          `below the pass line. That figure is a share of students, not anyone's score.`,
         300,
       );
       return text.trim();

@@ -142,9 +142,10 @@ export class MockAIService implements StudentAIService {
 
   async narrateInsight(input: NarrateInsightInput): Promise<string> {
     await delay(this.latencyMs);
+    // The wording every service uses when nobody is below the pass line.
     const { className, studentCount, topConceptName, topStrugglePct, avgMasteryPct } = input;
     if (topStrugglePct <= 0) {
-      return `${className} is in good shape: across ${studentCount} students, average mastery is ${avgMasteryPct}% and no concept stands out as a problem yet.`;
+      return `Nobody in ${className} is below the pass line so far, and average mastery is ${avgMasteryPct}%. A new review will show whether that holds on the next topic.`;
     }
     return (
       `Across ${className}'s ${studentCount} students, average mastery sits at ${avgMasteryPct}%. ` +
