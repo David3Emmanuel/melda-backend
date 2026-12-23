@@ -147,10 +147,11 @@ export class ClaudeAIService implements StudentAIService {
     try {
       const text = await this.text(
         'You are MELDA, summarising class performance for a teacher. Use ONLY the numbers given - ' +
-          'never invent figures. Two to three sentences, warm and practical.',
-        `Class ${input.className}, ${input.studentCount} students. Average mastery ${input.avgMasteryPct}%. ` +
+          'never invent figures. "Below the pass line" figures are a share of students, never a ' +
+          'score; word them that way without commenting on it. Two to three sentences, warm and practical.',
+        `Class name: "${input.className}". Students: ${input.studentCount}. Average mastery ${input.avgMasteryPct}%. ` +
           `Biggest gap: ${input.topConceptName}, where ${input.topStrugglePct}% of the students assessed are ` +
-          `below the pass line. That figure is a share of students, not anyone's score.`,
+          `below the pass line.`,
         300,
       );
       return text.trim();
