@@ -1,9 +1,7 @@
 // DeepSeek-backed AIService. Implements the same StudentAIService interface as
 // ClaudeAIService (it extends it and swaps only the transport), but speaks the
-// OpenAI-style chat-completions API. `deepseek-chat` is the non-reasoning model,
-// so small requests return fast and cheap - no "thinking"/reasoning step runs, and
-// no effort/reasoning toggle is needed because we deliberately use the
-// non-reasoning model.
+// OpenAI-style chat-completions API. `deepseek-flash` is the cheap model, and
+// thinking is turned off so small requests return fast and stay cheap.
 //
 // Like ClaudeAIService, ANY failure (bad key, network, malformed reply) falls back
 // to the mock, so the app never breaks in front of a class. The key lives only in
@@ -15,7 +13,7 @@ const DEFAULT_BASE = 'https://api.deepseek.com';
 
 export interface DeepSeekAIServiceOptions {
   apiKey: string;
-  /** Defaults to `deepseek-chat` - the cheap, non-reasoning model. */
+  /** Defaults to `deepseek-flash`, DeepSeek's cheap model. */
   model?: string;
   baseUrl?: string;
   /** Injectable so the runnable check can stub the network. */
@@ -28,7 +26,7 @@ export class DeepSeekAIService extends ClaudeAIService {
   constructor(options: DeepSeekAIServiceOptions) {
     super({
       apiKey: options.apiKey,
-      model: options.model?.trim() || 'deepseek-chat',
+      model: options.model?.trim() || 'deepseek-flash',
       fetchImpl: options.fetchImpl,
     });
     this.baseUrl = (options.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
@@ -44,6 +42,7 @@ export class DeepSeekAIService extends ClaudeAIService {
       body: JSON.stringify({
         model: this.model,
         max_tokens: maxTokens,
+        thinking: { type: 'disabled' },
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user },

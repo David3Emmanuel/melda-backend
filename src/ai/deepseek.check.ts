@@ -44,7 +44,9 @@ const stubFetch = (async (url: string, init?: RequestInit) => {
       JSON.stringify({
         title: 'Acids and Bases',
         summary: 'How acids and bases differ.',
-        sections: [{ title: 'What is a base?', kind: 'explanation', body: 'A base accepts protons.' }],
+        sections: [
+          { title: 'What is a base?', kind: 'explanation', body: 'A base accepts protons.' },
+        ],
       }),
     );
   }
@@ -57,17 +59,20 @@ const failFetch = (async () =>
 async function main(): Promise<void> {
   const ai = new DeepSeekAIService({ apiKey: 'test-key', fetchImpl: stubFetch });
 
-  await check('deepseek speaks /chat/completions with Bearer auth and system+user messages', async () => {
-    const draft = await ai.draftLesson({ topic: 'acids and bases' });
-    eq(draft.title, 'Acids and Bases', 'lesson parsed from choices[0].message.content');
-    ok(lastUrl.endsWith('/chat/completions'), 'hits the OpenAI-style endpoint');
-    eq(lastHeaders.authorization, 'Bearer test-key', 'uses Bearer auth');
-    eq(lastBody.model, 'deepseek-chat', 'defaults to the cheap non-reasoning model');
-    const messages = lastBody.messages as Array<{ role: string }>;
-    eq(messages.length, 2, 'system + user messages');
-    eq(messages[0].role, 'system');
-    eq(messages[1].role, 'user');
-  });
+  await check(
+    'deepseek speaks /chat/completions with Bearer auth and system+user messages',
+    async () => {
+      const draft = await ai.draftLesson({ topic: 'acids and bases' });
+      eq(draft.title, 'Acids and Bases', 'lesson parsed from choices[0].message.content');
+      ok(lastUrl.endsWith('/chat/completions'), 'hits the OpenAI-style endpoint');
+      eq(lastHeaders.authorization, 'Bearer test-key', 'uses Bearer auth');
+      eq(lastBody.model, 'deepseek-flash', 'defaults to the cheap model');
+      const messages = lastBody.messages as Array<{ role: string }>;
+      eq(messages.length, 2, 'system + user messages');
+      eq(messages[0].role, 'system');
+      eq(messages[1].role, 'user');
+    },
+  );
 
   const failing = new DeepSeekAIService({ apiKey: 'test-key', fetchImpl: failFetch });
 

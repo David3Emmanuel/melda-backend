@@ -193,13 +193,19 @@ export class ClaudeAIService implements StudentAIService {
       body: JSON.stringify({
         model: this.model,
         max_tokens: maxTokens,
+        // Newer models think first unless told not to, which would use up these short
+        // limits before any answer. Known limit: the few that always think (Sonnet 5.5
+        // and 5.6, Opus 5.5 and 5.6) refuse this, so don't set ANTHROPIC_MODEL to one.
+        thinking: { type: 'disabled' },
         system,
         messages: [{ role: 'user', content: user }],
       }),
     });
     if (!res.ok) throw new Error(`Anthropic API ${res.status}`);
-    const data = (await res.json()) as { content?: Array<{ text?: string }> };
-    const text = data?.content?.[0]?.text;
+    const data = (await res.json()) as {
+      content?: Array<{ type?: string; text?: string }>;
+    };
+    const text = data?.content?.find((b) => b.type === 'text')?.text;
     if (typeof text !== 'string') throw new Error('no text in response');
     return text;
   }

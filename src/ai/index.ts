@@ -7,7 +7,7 @@
 //
 //   AI_PROVIDER=deepseek               # explicit (defaults to auto-detect)
 //   DEEPSEEK_API_KEY=sk-...            # DeepSeek (cheapest, non-reasoning default)
-//   DEEPSEEK_MODEL=deepseek-chat       # optional
+//   DEEPSEEK_MODEL=deepseek-flash      # optional
 //   DEEPSEEK_BASE_URL=https://api.deepseek.com  # optional
 //   ANTHROPIC_API_KEY=sk-ant-...       # Claude
 //   ANTHROPIC_MODEL=claude-sonnet-5    # optional

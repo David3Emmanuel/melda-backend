@@ -136,6 +136,33 @@ async function main(): Promise<void> {
     ok(text.includes('67%') && !text.includes('Moles'), 'plain facts, no invented gap');
   });
 
+  await check('a reply that opens with a thinking block still yields its text', async () => {
+    let sent: { thinking?: { type?: string } } = {};
+    const thinker = new ClaudeAIService({
+      apiKey: 'test-key',
+      fetchImpl: (async (_url: string, init?: RequestInit) => {
+        sent = JSON.parse(String(init?.body));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            content: [
+              { type: 'thinking', thinking: '' },
+              { type: 'text', text: 'The answer.' },
+            ],
+          }),
+        } as Response;
+      }) as unknown as typeof fetch,
+    });
+    const { answer } = await thinker.answerQuestion({
+      question: 'q',
+      lessonTitle: 'l',
+      context: 'c',
+    });
+    eq(answer, 'The answer.');
+    eq(sent.thinking?.type, 'disabled', 'thinking is turned off');
+  });
+
   const failing = new ClaudeAIService({ apiKey: 'test-key', fetchImpl: failFetch });
 
   await check('a failed API call falls back to the deterministic mock', async () => {
